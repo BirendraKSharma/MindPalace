@@ -16,6 +16,7 @@
   --glow: rgba(255, 255, 255, 0.35);
   --accent: rgba(160, 200, 255, 0.85);
   --accent-dim: rgba(160, 200, 255, 0.65);
+  --danger: rgba(255, 130, 130, 0.9);
   --caret: #ffffff;
   --selection: rgba(255, 255, 255, 0.18);
   --code-bg: rgba(255, 255, 255, 0.08);
@@ -40,6 +41,7 @@
     --glow: rgba(0, 0, 0, 0.25);
     --accent: rgba(25, 95, 190, 0.9);
     --accent-dim: rgba(25, 95, 190, 0.65);
+    --danger: rgba(190, 40, 40, 0.9);
     --caret: #111111;
     --selection: rgba(0, 0, 0, 0.15);
     --code-bg: rgba(0, 0, 0, 0.06);
@@ -85,6 +87,7 @@ body,
   padding: 6px 6px 6px 14px;
   user-select: none;
   flex-shrink: 0;
+  position: relative;
 }
 .brand {
   font-size: 11px;
@@ -128,6 +131,60 @@ body,
   color: var(--fg);
   text-shadow: none;
   filter: drop-shadow(0 0 3px var(--glow));
+}
+
+/* "use which AI?" picker under the star button — the app never picks one itself */
+.aipick-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.aipick {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 8px;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 170px;
+  padding: 6px;
+  background: var(--panel-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.aipick-title {
+  padding: 2px 6px 5px;
+  font-size: 9.5px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+.aipick button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 6px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.aipick button:hover {
+  background: var(--fill-hover);
+}
+.aipick button span {
+  font-size: 10px;
+  color: var(--fg-faint);
+}
+.aipick .skip {
+  margin-top: 2px;
+  color: var(--fg-dim);
 }
 
 /* ---- main split ---- */
@@ -266,6 +323,11 @@ body,
 .rowactions button:hover {
   color: var(--fg);
   border-color: var(--line-strong);
+}
+.rowactions button.danger,
+.rowactions button.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 .row {
   display: flex;

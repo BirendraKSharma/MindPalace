@@ -7,7 +7,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// The store shared with the agent CLI and the `mindpalace` Claude Code skill.
+/// The store shared with the `mindpalace` Claude Code skill.
 /// MINDPALACE_DATA overrides everywhere. Dev builds use the repo; installed
 /// builds use the platform data dir (%APPDATA% / XDG_DATA_HOME).
 fn data_file() -> PathBuf {
@@ -315,25 +315,55 @@ fn skills_file() -> PathBuf {
 
 const DEFAULT_SKILLS: &str = r#"# MindPalace AI skills
 
-Each `## name` section below is an inline command: end a line in the pad
-with `--name` and press Enter. The section text is the instruction given to
-the AI, followed by your line's text. Add your own section (for example
-`## summarize`) to create a new command - no code changes needed.
+Each `## name` section below is an inline command. End a line in the pad
+with `--name` and press Enter to run it on that line, or type `--name` alone
+on its own line to run it on everything above it (blank lines included, back
+to a `---` divider line or the top of the note). The section text is the
+instruction given to the AI, followed by your text. Add your own section
+(for example `## summarize`) to create a new command - no code changes
+needed.
 
 AI runs only while connected (the star button in the titlebar). Only the
-single line you run a command on is ever sent - never the whole note.
+text you run a command on is ever sent - nothing else in the palace.
 
 ## translate
 
 Translate the text that follows between Japanese and English: if it is
 Japanese, translate it to natural English; otherwise translate it to natural
-Japanese. Reply with ONLY the translation - no explanations, no quotes.
+Japanese. Keep its line breaks and blank lines where they are. Reply with
+ONLY the translation - no explanations, no quotes.
 
 ## rephrase
 
 Rephrase the text that follows to be clearer, more natural and concise.
-Keep the original language and the meaning. Reply with ONLY the rephrased
-text - no explanations.
+Keep the original language, the meaning, and the line breaks and blank lines
+between paragraphs. Reply with ONLY the rephrased text - no explanations.
+
+## retra
+
+First rephrase the text that follows to be clearer, more natural and
+concise, keeping its original language. Then translate that rephrased
+version between Japanese and English: if it is Japanese, translate it to
+natural English; otherwise translate it to natural Japanese. Reply with the
+rephrased text first and its translation after it, and nothing else. For a
+single line of text that is EXACTLY two lines: the rephrased line, then its
+translation. For text with several lines or paragraphs, keep its line breaks
+in both parts and put one blank line between the rephrased part and the
+translated part.
+
+## hiragana
+
+Write the text that follows in Japanese using ONLY hiragana and katakana -
+no kanji at all. If the text is Japanese, keep its wording and replace every
+kanji with its reading; if it is in any other language, translate it to
+natural Japanese first. Use katakana for words normally written in katakana
+(loanwords, foreign names) and hiragana for everything else. Separate the
+phrases with single spaces, keeping each particle attached to the word
+before it, for example:
+あしたの かいぎは いそがしいので、あとで メールを おくります。
+Numbers may stay as digits. Keep the text's line breaks and blank lines
+where they are. Reply with ONLY that text - no kanji, no romaji, no
+explanations, no quotes.
 "#;
 
 /// Parse `## name` section names out of SKILLS.md.
@@ -378,6 +408,8 @@ fn current_backend() -> Option<String> {
     }
 }
 
+/// `check` probes every known CLI and lists ALL that answer — the user picks
+/// one in the app; nothing here ever chooses a backend for them.
 fn status_now(check: bool) -> AiStatus {
     let backend = current_backend();
     let mut available = Vec::new();
@@ -388,14 +420,24 @@ fn status_now(check: bool) -> AiStatus {
                 argv.push("--version".into());
                 if let Ok((out, _, true)) = run_argv(&argv, 20) {
                     available.push((*name).to_string());
-                    let is_current =
-                        backend.as_deref() == Some(*name) || (backend.is_none() && version.is_none());
-                    if is_current {
+                    if backend.as_deref() == Some(*name) {
                         version = out.lines().next().map(|l| l.trim().to_string());
                     }
                 }
             }
         }
+        let has_custom = config_value()
+            .get("aiCommand")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty());
+        if has_custom {
+            available.push("custom".to_string());
+        }
+    }
+    // A backend picked in the installer never went through ai_set, so the
+    // default skills may not exist yet.
+    if backend.is_some() && !skills_file().exists() {
+        let _ = fs::write(skills_file(), DEFAULT_SKILLS);
     }
     let skills = fs::read_to_string(skills_file())
         .map(|md| skill_names(&md))
@@ -408,8 +450,8 @@ fn ai_status(check: bool) -> AiStatus {
     status_now(check)
 }
 
-/// Connect (backend name) or disconnect (false). Creates SKILLS.md with the
-/// default translate/rephrase skills on first connect.
+/// Connect (the backend name the user picked) or disconnect (false). Creates
+/// SKILLS.md with the default skills on first connect.
 #[tauri::command]
 fn ai_set(backend: serde_json::Value) -> Result<AiStatus, String> {
     let mut cfg = config_value();
@@ -428,6 +470,10 @@ fn ai_set(backend: serde_json::Value) -> Result<AiStatus, String> {
     Ok(status_now(false))
 }
 
+/// Most text one command may send (a `--skill` on its own line sends the
+/// whole block above it).
+const MAX_AI_CHARS: usize = 6000;
+
 /// Run one SKILLS.md skill on one piece of text. The only AI entry point.
 #[tauri::command]
 fn ai_run(task: String, text: String) -> Result<String, String> {
@@ -439,6 +485,15 @@ fn ai_run(task: String, text: String) -> Result<String, String> {
         .map_err(|_| "SKILLS.md not found next to palace.json — reconnect AI to recreate it")?;
     let instruction = skill_body(&md, &task)
         .ok_or_else(|| format!("no '## {task}' skill in SKILLS.md"))?;
+    // The prompt travels as one command-line argument; Windows caps a command
+    // line (8191 chars through an npm .cmd shim), so refuse long text clearly
+    // instead of failing obscurely.
+    let n = text.chars().count();
+    if n > MAX_AI_CHARS {
+        return Err(format!(
+            "text too long: {n} characters, limit {MAX_AI_CHARS} - put a --- line above the part you want"
+        ));
+    }
     let prompt = format!("{instruction}\n\nText:\n{text}");
 
     let cfg = config_value();
@@ -481,7 +536,7 @@ fn ai_run(task: String, text: String) -> Result<String, String> {
     if argv.is_empty() {
         argv.push(prompt);
     }
-    let (stdout, stderr, ok) = run_argv(&argv, 90)?;
+    let (stdout, stderr, ok) = run_argv(&argv, 180)?;
     // Breadcrumb like search.log — ground truth when an AI reply looks wrong.
     let _ = fs::write(
         data_dir().join("ai.log"),

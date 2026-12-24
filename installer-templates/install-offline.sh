@@ -99,27 +99,18 @@ HYPR_DIR="$HOME/.config/hypr"
 APP_DIR_DEFAULT="$HOME/.local/lib/mindpalace"
 
 # ── uninstall ────────────────────────────────────────────────────────
+# All removal logic lives in uninstall.sh (shipped next to this file) so
+# there is exactly one place that knows what an install leaves behind.
 if [ "$UNINSTALL" = 1 ]; then
-  bold "Uninstalling MindPalace (palace data stays where it is)"
-  ask BIN_DIR "Where was the launcher installed" "$HOME/.local/bin"
-  ask APP_DIR "Where were the app files installed" "$APP_DIR_DEFAULT"
-  run rm -f "$BIN_DIR/mindpalace" "$BIN_DIR/mindpalace-toggle-tile"
-  [ -d "$APP_DIR" ] && run rm -rf "$APP_DIR"
-  run rm -f "$HOME/.local/share/applications/mindpalace.desktop"
-  run rm -f "$HOME/.local/share/icons/hicolor/128x128/apps/mindpalace.png"
-  run rm -f "$HOME/.config/autostart/mindpalace.desktop"
-  for f in "$HYPR_DIR/mindpalace.lua" "$HYPR_DIR/mindpalace.conf"; do
-    [ -e "$f" ] && run rm -f "$f"
-  done
-  if [ -f "$HYPR_DIR/hyprland.lua" ] && grep -q 'mindpalace' "$HYPR_DIR/hyprland.lua"; then
-    run sed -i '/mindpalace/d' "$HYPR_DIR/hyprland.lua"
+  UNINSTALLER="$(dirname "$0")/uninstall.sh"
+  if [ ! -f "$UNINSTALLER" ]; then
+    echo "uninstall.sh was not found next to this installer — it ships in the same zip. Run it directly: bash uninstall.sh" >&2
+    exit 1
   fi
-  if [ -f "$HYPR_DIR/hyprland.conf" ] && grep -q 'mindpalace' "$HYPR_DIR/hyprland.conf"; then
-    run sed -i '/mindpalace/d' "$HYPR_DIR/hyprland.conf"
-  fi
-  command -v hyprctl >/dev/null 2>&1 && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && run hyprctl reload >/dev/null
-  bold "Done. Your palace.json and vault were not touched."
-  exit 0
+  UARGS=()
+  if [ "$DRYRUN" = 1 ]; then UARGS+=(--dry-run); fi
+  if [ "$DEFAULTS" = 1 ]; then UARGS+=(--yes); fi
+  exec bash "$UNINSTALLER" ${UARGS[@]+"${UARGS[@]}"}
 fi
 
 bold "MindPalace offline installer"
@@ -128,7 +119,8 @@ bold "MindPalace offline installer"
 ARCHIVE_LINE=$(awk '/^__ARCHIVE__$/{print NR+1; exit}' "$0" || true)
 # (test via $(...) so a SIGPIPE from head can't fail the pipeline under pipefail)
 if [ -z "$ARCHIVE_LINE" ] || [ -z "$(tail -n +"$ARCHIVE_LINE" "$0" | head -c 1)" ]; then
-  echo "This copy has no embedded app — generate it with scripts/package-linux-offline.sh." >&2
+  echo "This is the installer TEMPLATE — it has no app embedded inside." >&2
+  echo "Use the install.sh from dist/MindPalace-linux-offline.zip (built on Linux by scripts/package-linux-offline.sh)." >&2
   exit 1
 fi
 PAYLOAD=$(mktemp -d /tmp/mindpalace-pkg.XXXXXX)
@@ -147,6 +139,39 @@ ask DATA_FILE "Where should your palace live (palace.json)" "$HOME/.local/share/
 ask HOTKEY    "Global open/hide hotkey"                "Ctrl+Shift+Space"
 ask WIN_SIZE  "Floating window size (WIDTHxHEIGHT)"    "650x500"
 confirm "Start MindPalace automatically on login" y && AUTOSTART=true || AUTOSTART=false
+
+# ── optional AI: choose one or skip — never chosen for you ───────────
+# Only checks which commands exist on PATH; no AI program is started here.
+AI_CHOICE=""
+AI_CURRENT=""
+AI_CFG="$(dirname "$DATA_FILE")/config.json"
+if [ -f "$AI_CFG" ]; then
+  AI_CURRENT=$(sed -n 's/.*"ai"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AI_CFG" 2>/dev/null | head -n 1 || true)
+fi
+if [ "$DEFAULTS" = 0 ]; then
+  AI_FOUND=()
+  for c in claude codex opencode ollama; do
+    if command -v "$c" >/dev/null 2>&1; then AI_FOUND+=("$c"); fi
+  done
+  echo
+  bold "Optional AI (for --translate / --rephrase) — stays off unless you choose one"
+  if [ -n "$AI_CURRENT" ]; then note "currently set to: $AI_CURRENT (skip keeps it)"; fi
+  if [ ${#AI_FOUND[@]} -gt 0 ]; then
+    ask AI_REPLY "Use which AI: $(printf '%s / ' "${AI_FOUND[@]}")skip" "skip"
+    AI_REPLY=$(printf '%s' "$AI_REPLY" | tr '[:upper:]' '[:lower:]')
+    for c in "${AI_FOUND[@]}"; do
+      if [ "$c" = "$AI_REPLY" ]; then AI_CHOICE=$c; fi
+    done
+    if [ -z "$AI_CHOICE" ] && [ "$AI_REPLY" != "skip" ]; then
+      warn "'$AI_REPLY' is not one of the AI tools found here — skipping"
+    fi
+  else
+    note "no AI command-line tool found (claude / codex / opencode / ollama) — skipping"
+  fi
+  note "you can choose or change it any time with the star button in the app"
+fi
+AI_JSON=""
+if [ -n "$AI_CHOICE" ]; then AI_JSON=$'\n  "ai": "'"$AI_CHOICE"'",'; fi
 
 WIN_W=${WIN_SIZE%%[xX×]*}; WIN_H=${WIN_SIZE##*[xX×]}
 case "$WIN_W$WIN_H" in (*[!0-9]*) warn "could not parse '$WIN_SIZE' — using 650x500"; WIN_W=650; WIN_H=500 ;; esac
@@ -216,16 +241,18 @@ EOF
 if [ "$DRYRUN" = 1 ]; then
   note "dry-run: merge hotkey/autostart/window into $DATA_DIR/config.json"
 elif [ -f "$DATA_DIR/config.json" ] && command -v jq >/dev/null 2>&1; then
-  jq --arg hk "$HOTKEY" --argjson as "$AUTOSTART" --argjson w "$WIN_W" --argjson h "$WIN_H" \
-    '. + {hotkey: $hk, autostart: $as, window: {width: $w, height: $h}}' \
+  # "ai" is only written when you picked one; skipping leaves it as it was
+  jq --arg hk "$HOTKEY" --argjson as "$AUTOSTART" --argjson w "$WIN_W" --argjson h "$WIN_H" --arg ai "$AI_CHOICE" \
+    '. + {hotkey: $hk, autostart: $as, window: {width: $w, height: $h}} + (if $ai != "" then {ai: $ai} else {} end)' \
     "$DATA_DIR/config.json" > "$DATA_DIR/config.json.tmp" && mv "$DATA_DIR/config.json.tmp" "$DATA_DIR/config.json"
 elif [ -f "$DATA_DIR/config.json" ]; then
   warn "config.json exists and jq is missing — leaving it untouched; set \"hotkey\": \"$HOTKEY\" yourself if you changed it"
+  if [ -n "$AI_CHOICE" ]; then warn "AI choice not saved — pick $AI_CHOICE with the star button in the app"; fi
 else
   write_file "$DATA_DIR/config.json" <<EOF
 {
   "hotkey": "$HOTKEY",
-  "autostart": $AUTOSTART,
+  "autostart": $AUTOSTART,$AI_JSON
   "window": { "width": $WIN_W, "height": $WIN_H }
 }
 EOF
@@ -346,12 +373,15 @@ note "launcher   $BIN"
 note "palace     $DATA_FILE"
 note "hotkey     $HOTKEY$( [ "$HYPR" = 1 ] && printf ' (Hyprland bind)' )"
 note "window     ${WIN_W}x${WIN_H} floating$( [ "$HYPR" = 1 ] && printf ' — your togglefloating key tiles it' )"
+if [ -n "$AI_CHOICE" ]; then note "AI         $AI_CHOICE"
+elif [ -n "$AI_CURRENT" ]; then note "AI         $AI_CURRENT (unchanged)"
+else note "AI         off — choose one with the star button"; fi
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) warn "$BIN_DIR is not on your PATH" ;; esac
 if [ "$HYPR" = 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   warn "On Wayland, apps can't register global hotkeys — bind a key in your"
   warn "desktop's shortcut settings to run: $BIN  (launching again = toggle)"
 fi
-note "uninstall any time: $(basename "$0") --uninstall"
+note "uninstall any time: bash uninstall.sh  (in the same folder as this installer)"
 exit 0
 # Do not edit below — everything after the marker is the embedded app.
 __ARCHIVE__

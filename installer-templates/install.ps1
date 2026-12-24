@@ -51,43 +51,31 @@ $dataFile = Ask "Where should your palace live (palace.json)" $dataDefault
 $hotkey = Ask "Global open/hide hotkey" "Ctrl+Shift+Space"
 $autostart = Confirm-Yes "Start MindPalace automatically at login" 'Y'
 
-# ── AI backend selection ───────────────────────────────────────────────
-$AI_BACKEND = "off"
-$AI_COMMAND = ""
-$AI_MODEL = ""
+# ── optional AI: choose one or skip - never chosen for you ───────────
+# Only looks for the commands on PATH; no AI program is started here.
+$configPath = Join-Path (Split-Path -Parent $dataFile) 'config.json'
+$aiCurrent = ''
+if (Test-Path $configPath) {
+    try {
+        $existing = Get-Content $configPath -Raw | ConvertFrom-Json
+        if ($existing.ai -is [string]) { $aiCurrent = $existing.ai }
+    } catch {}
+}
+$aiChoice = ''
 if (-not $Defaults) {
+    $aiFound = @('claude', 'codex', 'opencode', 'ollama') |
+        Where-Object { Get-Command $_ -ErrorAction SilentlyContinue }
     Write-Host ""
-    Write-Host "AI backends found on this system:"
-    $found = @()
-    foreach ($name in @("claude","codex","opencode","ollama")) {
-        if (Get-Command $name -ErrorAction SilentlyContinue) {
-            $found += $name
-            Write-Host "  $($found.Count}) $name"
-        }
+    Write-Host "Optional AI (for --translate / --rephrase). It stays off unless you choose one."
+    if ($aiCurrent) { Write-Host "  Currently set to: $aiCurrent (skip keeps it)" }
+    if ($aiFound) {
+        $reply = (Ask "Use which AI: $($aiFound -join ' / ') / skip" 'skip').ToLower()
+        if ($aiFound -contains $reply) { $aiChoice = $reply }
+        elseif ($reply -ne 'skip') { Write-Host "  '$reply' is not one of the AI tools found here - skipping." }
+    } else {
+        Write-Host "  No AI command-line tool found (claude / codex / opencode / ollama) - skipping."
     }
-    Write-Host "  0) none (AI off — enable later from the titlebar button)"
-    Write-Host "  c) custom (enter your own AI command)"
-    $aiChoice = Read-Host "Configure AI backend [0]"
-    if ([string]::IsNullOrWhiteSpace($aiChoice)) { $aiChoice = "0" }
-    switch ($aiChoice) {
-        "0" { $AI_BACKEND = "off" }
-        "c" { 
-            $AI_BACKEND = "custom"
-            $AI_COMMAND = Read-Host "Custom AI command (argv JSON, e.g. [""C:\path\opencode.exe"",""run"",""{prompt}""])"
-        }
-        default {
-            $idx = [int]$aiChoice - 1
-            if ($idx -ge 0 -and $idx -lt $found.Count) {
-                $AI_BACKEND = $found[$idx]
-                if ($AI_BACKEND -eq "ollama") {
-                    $AI_MODEL = Read-Host "Ollama model (e.g. qwen2.5:3b)"
-                    if ([string]::IsNullOrWhiteSpace($AI_MODEL)) { $AI_MODEL = "qwen2.5:3b" }
-                }
-            } else {
-                $AI_BACKEND = "off"
-            }
-        }
-    }
+    Write-Host "  You can choose or change it any time with the star button in the app."
 }
 
 # ── extract the embedded setup exe ───────────────────────────────────
@@ -95,7 +83,8 @@ $raw = [IO.File]::ReadAllText($PSCommandPath)
 $marker = '<# __PAY' + 'LOAD__'   # split so this line never matches itself
 $idx = $raw.LastIndexOf($marker)
 if ($idx -lt 0) {
-    Write-Host "This copy has no embedded setup program - generate it with scripts/package.ps1." -ForegroundColor Yellow
+    Write-Host "This is the installer TEMPLATE (from the repo / source zip) - it has no setup program inside." -ForegroundColor Yellow
+    Write-Host "Use the install.ps1 from dist\MindPalace-windows.zip instead (built by scripts\package.ps1)." -ForegroundColor Yellow
     exit 1
 }
 $b64 = $raw.Substring($idx + $marker.Length)
@@ -112,7 +101,6 @@ if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Force $dataDir | 
 setx MINDPALACE_DATA $dataFile | Out-Null
 $env:MINDPALACE_DATA = $dataFile
 
-$configPath = Join-Path $dataDir 'config.json'
 # Merge into an existing config.json — a reinstall must never wipe keys the
 # user added (ai, searchUrl, window, aiModel, ...).
 $config = $null
@@ -122,9 +110,8 @@ if (Test-Path $configPath) {
 if ($null -eq $config) { $config = New-Object PSObject }
 $config | Add-Member -NotePropertyName hotkey -NotePropertyValue $hotkey -Force
 $config | Add-Member -NotePropertyName autostart -NotePropertyValue ([bool]$autostart) -Force
-$config | Add-Member -NotePropertyName ai -NotePropertyValue $AI_BACKEND -Force
-if ($AI_COMMAND) { $config | Add-Member -NotePropertyName aiCommand -NotePropertyValue $AI_COMMAND -Force }
-if ($AI_MODEL) { $config | Add-Member -NotePropertyName aiModel -NotePropertyValue $AI_MODEL -Force }
+# "ai" is only written when you picked one; skipping leaves it exactly as it was
+if ($aiChoice) { $config | Add-Member -NotePropertyName ai -NotePropertyValue $aiChoice -Force }
 # WriteAllText = UTF-8 without BOM (the app's JSON parser rejects a BOM)
 [IO.File]::WriteAllText($configPath, (ConvertTo-Json $config))
 
@@ -153,6 +140,8 @@ Write-Host "  app        $exe"
 Write-Host "  palace     $dataFile"
 Write-Host "  hotkey     $hotkey"
 Write-Host "  autostart  $autostart"
+$aiNow = if ($aiChoice) { $aiChoice } elseif ($aiCurrent) { "$aiCurrent (unchanged)" } else { 'off - choose one with the star button' }
+Write-Host "  AI         $aiNow"
 Write-Host ""
 Write-Host "Change settings later in $configPath (hotkey, window size, autostart),"
 Write-Host "then quit from the tray and relaunch. Uninstall: install.ps1 -Uninstall"

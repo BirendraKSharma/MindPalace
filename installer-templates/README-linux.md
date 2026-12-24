@@ -18,13 +18,41 @@ Useful variants:
 ./install.sh --defaults
 ```
 
+`--dry-run` shows every change it would make without touching anything —
+run this first on a new machine.
+
+## Uninstall
+
 ```bash
-./install.sh --uninstall
+bash uninstall.sh
 ```
 
-`--dry-run` shows every change it would make without touching anything —
-run this first on a new machine. `--uninstall` removes the app but **never**
-your palace data.
+`uninstall.sh` sits next to `install.sh` and works on its own — it finds
+where things were installed, so it asks only for a yes. It removes:
+
+- the running app (it is stopped first), the `mindpalace` binary, the app
+  menu entry and icon
+- every autostart entry, including the one the app writes itself
+- the Hyprland file (`~/.config/hypr/mindpalace.lua` or `.conf`) and the one
+  `require` / `source` line that loads it — nothing else in your config
+- the web-view cache and storage (`~/.local/share/com.skumar.mindpalace`,
+  `~/.cache/com.skumar.mindpalace`)
+
+At the end it searches `~/.config`, `~/.cache` and `~/.local` and lists
+anything still named MindPalace, so you can see nothing was missed.
+
+**Your palace (notes, vault, settings) is kept.** To delete that too:
+
+```bash
+bash uninstall.sh --purge
+```
+
+It asks you to type `delete` first, and removes only MindPalace's own files
+from the palace folder. Other variants: `--dry-run` (show, change nothing),
+`--yes` (no questions), `--data-dir FOLDER` (palace in a custom place that
+is no longer recorded). Rust, Node and the system packages installed for the
+build are not removed. `./install.sh --uninstall` still works — it runs this
+same script.
 
 > Building needs internet (packages, Rust, npm). For machines without it,
 > there is an **offline package** with a prebuilt app inside — build it once
@@ -42,6 +70,7 @@ your palace data.
 | Open/hide hotkey | `Ctrl+Shift+Space` | on Hyprland this becomes a compositor bind; on X11 the app registers it itself |
 | Floating window size | `650x500` | change later in `~/.config/hypr/mindpalace.{lua,conf}` and config.json |
 | Autostart at login | yes | |
+| Which AI to use | skip | lists the AI tools found on this machine; skip leaves AI off (or as it was) — choose later in the app |
 | Hyprland integration | yes (when detected) | window rules + the open/hide bind, see below |
 
 ## Omarchy / Hyprland
@@ -64,7 +93,7 @@ The installer detects your config format:
   Hyprland version (`hyprctl version`).
 
 Everything it writes is marked as generated — delete the file and the one
-require/source line (or run `--uninstall`) to undo.
+require/source line (or run `bash uninstall.sh`) to undo.
 
 **Frosted glass**: the window is a strong dark (or light) tint with a little
 transparency. For the real frosted look, enable compositor blur in your
@@ -95,11 +124,17 @@ windows, add the same opacity rule for the `MindPalace` title.
 
 ## AI (optional, off by default)
 
-The ✦ button in the titlebar connects an AI CLI if you have one (`claude`,
-`codex`, `opencode`, or `ollama` — ollama runs fully offline). While off,
+MindPalace never picks an AI for you. The installer offers the choice once
+(you can skip it), and the ✦ button in the titlebar searches for every AI
+CLI installed (`claude`, `codex`, `opencode`, `ollama` — ollama runs fully
+offline) and asks which one to use; click ✦ again to disconnect. While off,
 nothing is ever sent anywhere; everything except AI commands works without it.
 Commands live in `SKILLS.md` next to palace.json — each `## name` section is a
-`--name` command in the pad (`--translate`, `--rephrase` by default).
+`--name` command in the pad. Defaults: `--translate`, `--rephrase`, `--retra`
+(rephrase + translate) and `--hiragana` (hiragana/katakana only, spaced).
+`some text --translate` works on that one line; `--translate` alone on its own
+line works on everything above it, blank lines included, back to a `---`
+divider line or the top of the note. Only that text is sent to the AI.
 
 ## Troubleshooting
 

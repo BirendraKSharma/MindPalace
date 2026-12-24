@@ -28,6 +28,15 @@ interface Item {
 
 type Filter = "all" | "text" | "image" | "file" | "arc";
 
+/** Shown next to each choice in the AI picker. */
+const AI_HINTS: Record<string, string> = {
+  claude: "cloud",
+  codex: "cloud",
+  opencode: "cloud",
+  ollama: "local · offline",
+  custom: "your aiCommand",
+};
+
 const appWindow = getCurrentWindow();
 
 function relTime(iso: string): string {
@@ -90,10 +99,14 @@ export default function App() {
   const [buffer, setBuffer] = useState({ key: "new", initial: "" });
   const [status, setStatus] = useState<string>("");
   const [ai, setAi] = useState<AiStatus | null>(null);
-  const [aiConnected, setAiConnected] = useState(false);
+  /** Detected AI CLIs while the "use which AI?" picker is open, else null. */
+  const [aiPick, setAiPick] = useState<string[] | null>(null);
+  const aiPickRef = useRef(aiPick);
+  aiPickRef.current = aiPick;
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState(false);
   const [sel, setSel] = useState(0);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
 
   const editorRef = useRef<EditorHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -174,25 +187,31 @@ export default function App() {
 
   async function toggleAi() {
     try {
-      if (aiConnected) {
+      if (ai?.backend) {
         applyAiStatus(await invoke<AiStatus>("ai_set", { backend: false }));
-        setAiConnected(false);
         setStatus("AI off");
         return;
       }
+      // Never pick for the user: list everything installed and let them choose,
+      // even when only one CLI is found.
       setStatus("looking for AI…");
       const probe = await invoke<AiStatus>("ai_status", { check: true });
       if (probe.available.length === 0) {
         setStatus("no AI CLI found (claude / codex / opencode / ollama)");
         return;
       }
-      // Use a backend already configured in config.json (e.g. "custom" with aiCommand).
-      // Only auto-pick the first available CLI when nothing is configured yet.
-      const backend = ai?.backend ?? probe.available[0];
-      const s = await invoke<AiStatus>("ai_set", { backend });
-      applyAiStatus(s);
-      setAiConnected(true);
-      setStatus(`AI connected (${backend})`);
+      setStatus("");
+      setAiPick(probe.available);
+    } catch (e) {
+      setStatus(`AI: ${String(e)}`);
+    }
+  }
+
+  async function chooseAi(name: string) {
+    setAiPick(null);
+    try {
+      applyAiStatus(await invoke<AiStatus>("ai_set", { backend: name }));
+      setStatus(`AI connected: ${name}`);
     } catch (e) {
       setStatus(`AI: ${String(e)}`);
     }
@@ -333,6 +352,10 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if ((e.target as HTMLElement | null)?.closest(".cm-panels")) return;
+        if (aiPickRef.current) {
+          setAiPick(null);
+          return;
+        }
         flush();
         void appWindow.hide();
       } else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "n") {
@@ -405,6 +428,28 @@ export default function App() {
         i.id === item.id ? { ...i, archived: !i.archived } : i,
       ),
     );
+  }
+
+  /** Two-step delete: first click arms ("sure?"), second removes the item.
+   *  The palace entry is gone for good; an image/file's vault copy stays on disk. */
+  function deleteItem(item: Item) {
+    if (confirmDel !== item.id) {
+      setConfirmDel(item.id);
+      return;
+    }
+    setConfirmDel(null);
+    if (item.id === activeIdRef.current) {
+      // drop any queued autosave of the item being deleted and clear the pad
+      pending.current.content = null;
+      if (pending.current.timer) {
+        clearTimeout(pending.current.timer);
+        pending.current.timer = null;
+      }
+      setActive(null);
+      setBuffer({ key: crypto.randomUUID(), initial: "" });
+      setStatus("");
+    }
+    void persist(itemsRef.current.filter((i) => i.id !== item.id));
   }
 
   const visible = useMemo(() => {
@@ -480,9 +525,9 @@ export default function App() {
             className={"aibtn" + (ai?.backend ? " on" : "")}
             onClick={() => void toggleAi()}
             title={
-              aiConnected
-                ? `AI connected: ${ai?.backend} — click to disconnect`
-                : "Connect AI — off by default; nothing is ever sent while off"
+              ai?.backend
+                ? `AI connected: ${ai.backend} — click to disconnect`
+                : "Choose an AI — off by default; nothing is ever sent while off"
             }
           >
             <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
@@ -502,6 +547,29 @@ export default function App() {
             ✕
           </button>
         </div>
+        {aiPick && (
+          <>
+            <div
+              className="aipick-backdrop"
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                setAiPick(null);
+              }}
+            />
+            <div className="aipick" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="aipick-title">use which AI?</div>
+              {aiPick.map((name) => (
+                <button key={name} onClick={() => void chooseAi(name)}>
+                  {name}
+                  <span>{AI_HINTS[name] ?? ""}</span>
+                </button>
+              ))}
+              <button className="skip" onClick={() => setAiPick(null)}>
+                not now
+              </button>
+            </div>
+          </>
+        )}
       </header>
 
       <div className="main">
@@ -545,6 +613,9 @@ export default function App() {
                   (query && idx === sel ? " sel" : "")
                 }
                 onClick={() => openItem(item)}
+                onMouseLeave={
+                  confirmDel === item.id ? () => setConfirmDel(null) : undefined
+                }
               >
                 <div className="row">
                   {item.type === "image" && thumbs[item.id] && (
@@ -576,6 +647,15 @@ export default function App() {
                       }}
                     >
                       {item.archived ? "restore" : "arc"}
+                    </button>
+                    <button
+                      className={confirmDel === item.id ? "danger" : ""}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteItem(item);
+                      }}
+                    >
+                      {confirmDel === item.id ? "sure?" : "del"}
                     </button>
                   </span>
                 </div>

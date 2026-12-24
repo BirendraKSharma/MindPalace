@@ -19,12 +19,32 @@ Variants:
 ./install.sh --defaults
 ```
 
+`--dry-run` shows every change without touching anything.
+
+## Uninstall
+
 ```bash
-./install.sh --uninstall
+bash uninstall.sh
 ```
 
-`--dry-run` shows every change without touching anything. `--uninstall`
-removes the app but **never** your palace data.
+`uninstall.sh` sits next to `install.sh` and works on its own — it finds
+where things were installed, so it asks only for a yes. It stops the running
+app, then removes the launcher, the app folder (`~/.local/lib/mindpalace`),
+the app menu entry and icon, every autostart entry (including the one the
+app writes itself), the Hyprland file and the one line that loads it, and
+the web-view cache and storage (`~/.local/share/com.skumar.mindpalace`,
+`~/.cache/com.skumar.mindpalace`). At the end it lists anything still named
+MindPalace under `~/.config`, `~/.cache` and `~/.local`.
+
+**Your palace (notes, vault, settings) is kept.** To delete that too:
+
+```bash
+bash uninstall.sh --purge
+```
+
+It asks you to type `delete` first. Other variants: `--dry-run`, `--yes`,
+`--data-dir FOLDER` (palace in a custom place that is no longer recorded).
+`./install.sh --uninstall` still works — it runs this same script.
 
 ## What it asks
 
@@ -36,6 +56,7 @@ removes the app but **never** your palace data.
 | Open/hide hotkey | `Ctrl+Shift+Space` |
 | Floating window size | `650x500` |
 | Autostart at login | yes |
+| Which AI to use | skip (choose later in the app) |
 | Hyprland integration | yes (when detected) |
 
 On Hyprland/Omarchy the window floats by default (centered, resizable);
@@ -58,7 +79,7 @@ existing `config.json` instead of overwriting it.
 
 ## Rebuilding this package
 
-On any Linux machine with the build deps (see `BUILDING.md` in the source
+On any Linux machine with the build deps (see `README.md` in the source
 zip):
 
 ```bash
@@ -73,5 +94,7 @@ That produces `dist/MindPalace-linux-offline.zip` ready to share.
   `autostart`, `theme`, `searchUrl`, `ai`). The app follows your system
   light/dark theme; `"theme": "dark"` or `"light"` forces one.
 - `mindpalace: command not found` → `~/.local/bin` isn't on your PATH.
-- The AI ✦ button is optional and off by default — nothing ever leaves the
-  app while off. `ollama` is the fully offline AI option.
+- AI is optional and off by default — nothing ever leaves the app while
+  off. It is never picked for you: skip the installer's AI question and
+  the ✦ button will list every AI CLI it finds and ask which to use.
+  `ollama` is the fully offline option.

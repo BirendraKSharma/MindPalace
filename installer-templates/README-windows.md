@@ -28,6 +28,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 | Palace location | existing `MINDPALACE_DATA`, else `%APPDATA%\MindPalace\palace.json` | your notes + vault; point it at a synced folder to share one palace across machines |
 | Open/hide hotkey | `Ctrl+Shift+Space` | any `Mod+Mod+Key` combination, e.g. `Alt+Space`, `Ctrl+Alt+M` |
 | Autostart at login | yes | |
+| Which AI to use | skip | lists the AI tools found on this PC; skip leaves AI off (or as it was) — choose later in the app |
 
 ## After install
 
@@ -53,11 +54,17 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 
 ## AI (optional, off by default)
 
-The ✦ button in the titlebar connects an AI CLI if you have one (`claude`,
-`codex`, `opencode`, or `ollama` — ollama runs fully offline). While off,
+MindPalace never picks an AI for you. The installer offers the choice once
+(you can skip it), and the ✦ button in the titlebar searches for every AI
+CLI installed (`claude`, `codex`, `opencode`, `ollama` — ollama runs fully
+offline) and asks which one to use; click ✦ again to disconnect. While off,
 nothing is ever sent anywhere; everything except AI commands works without it.
 Commands live in `SKILLS.md` next to palace.json — each `## name` section is a
-`--name` command in the pad (`--translate`, `--rephrase` by default).
+`--name` command in the pad. Defaults: `--translate`, `--rephrase`, `--retra`
+(rephrase + translate) and `--hiragana` (hiragana/katakana only, spaced).
+`some text --translate` works on that one line; `--translate` alone on its own
+line works on everything above it, blank lines included, back to a `---`
+divider line or the top of the note. Only that text is sent to the AI.
 
 ## Notes
 

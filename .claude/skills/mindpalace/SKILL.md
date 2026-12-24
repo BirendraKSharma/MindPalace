@@ -5,8 +5,9 @@ description: Manage, organize, and search the user's MindPalace scratchpad (the 
 
 # MindPalace Management
 
-MindPalace is the user's personal scratchpad (see `PLAN.md` at the repo root). Items live in
-`agent/data/palace.json` — a JSON array matching the `Item` type in `agent/src/store.ts`:
+MindPalace is the user's personal scratchpad (see `README.md` at the repo root). Items live in
+`agent/data/palace.json` — a JSON array of items shaped like the `Item` interface in
+`app/src/App.tsx`:
 
 ```json
 {
@@ -17,9 +18,8 @@ MindPalace is the user's personal scratchpad (see `PLAN.md` at the repo root). I
 }
 ```
 
-The user has no Anthropic API key, so the `agent/` TypeScript module's AI functions cannot run.
-**You are the AI layer**: read and edit `palace.json` directly with file tools. Offline CLI
-commands still work if convenient: `cd agent; npm run palace -- add "text"` / `-- list`.
+The user has no Anthropic API key. **You are the AI layer**: read and edit `palace.json`
+directly with file tools.
 
 The Tauri app in `app/` reads and writes the same `palace.json` (dev builds resolve it
 relative to the repo; `MINDPALACE_DATA` overrides). It reloads the file when its window

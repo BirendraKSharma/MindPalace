@@ -36,7 +36,9 @@ Fuzzy matching: characters just need to appear in order — `hspmaster` finds "h
 | `Ctrl+Enter` | **Grab**: copy the item (text → text, image → image, file → its path) and hide the window |
 | `Esc` | Clear the search (press again to hide the window) |
 
-Hovering a list item shows `pin` / `arc` (archive) — archived items live under the `arc` filter, nothing is ever deleted.
+Hovering a list item shows `pin` / `arc` (archive) / `del` — archived items live under
+the `arc` filter and can be restored. `del` removes the item for good (click it twice:
+it asks `sure?` first); for images and files the copy in the vault folder stays on disk.
 
 ## Editor — writing
 
@@ -67,7 +69,7 @@ Hovering a list item shows `pin` / `arc` (archive) — archived items live under
 | `Home` / `End` | Smart line start / end |
 | `Esc` (with multiple cursors) | Back to a single cursor |
 
-## Inline commands (type on a line, press Enter)
+## Inline commands (type at the end of a line, press Enter)
 
 | You type | What happens |
 |---|---|
@@ -75,15 +77,57 @@ Hovering a list item shows `pin` / `arc` (archive) — archived items live under
 | `tauri window rules --search` | Opens your browser with a web search for the text; the `--search` suffix is removed from the line. Engine: Google, or set `searchUrl` in `config.json` (e.g. `"https://duckduckgo.com/?q="`). |
 | `こんにちは --translate` | **AI, only while connected**: translates the line (auto Japanese↔English), result appears on the next line. |
 | `some rough text --rephrase` | **AI, only while connected**: rephrases the line to be clearer, same language. |
+| `some rough text --retra` | **AI, only while connected**: rephrase **and** translate in one go — the next two lines become the rephrased text, then its translation (auto Japanese↔English). |
+| `明日は東京で会議があります --hiragana` | **AI, only while connected**: rewrites the line in hiragana and katakana only — no kanji — with spaces between phrases: `あしたは とうきょうで かいぎが あります`. Katakana stays for loanwords and foreign names. An English line is translated to Japanese first. |
 | `anything --yourskill` | Any `## yourskill` section you add to `SKILLS.md` (next to palace.json) becomes a command — no code needed. |
+| `--translate` **alone on its own line** (any AI command) | Runs on **everything above it** — several lines and paragraphs, blank lines included — instead of one line. The command line is replaced by the result, which keeps the same line breaks. |
 
 Calc and search work offline, cursor can be anywhere on the line.
 
-**AI is off by default** — connect it with the star button in the titlebar (it
-probes for the `claude`, `codex`, `opencode` or `ollama` CLI; ollama is the
-fully-offline option, set `"aiModel"` in config.json). While disconnected,
+### One line, or everything above
+
+Every AI command has two forms:
+
+```
+first paragraph, written as usual
+
+second paragraph after a blank line
+--translate
+```
+
+- **Text and command on the same line** (`some text --translate`): only that
+  line is used. A blank line above it cuts off everything before.
+- **Command alone on its own line**: everything above it in the note is used,
+  blank lines included.
+
+To stop it from reaching older text, put a divider line — three hyphens,
+`---`, on a line of their own (leave a blank line before it) — above the part
+you want. The command then reads only what is between the divider and itself:
+
+```
+older text, already translated — left alone
+
+---
+
+new paragraph one
+
+new paragraph two
+--rephrase
+```
+
+A command alone on a line with nothing above it does nothing (Enter just adds
+a line). One command takes at most 6000 characters; longer text gets a
+`text too long` note instead — add a `---` line to split it.
+
+**AI is off by default and never chosen for you** — click the star button in
+the titlebar and it lists every AI CLI found on the machine (`claude`, `codex`,
+`opencode`, `ollama`; ollama is the fully-offline option, set `"aiModel"` in
+config.json); pick one, or `not now`. Click the star again to disconnect, and
+once more to pick a different one. While disconnected,
 `--skill` lines are plain text and nothing is ever sent anywhere. While
-connected, only the single line you run a command on is sent.
+connected, only the text you run a command on is sent: that one line, or —
+for a command alone on its own line — the text above it up to the nearest
+`---` divider. Nothing else in the palace ever is.
 
 ## Markdown (typed, styled live — no toolbar)
 

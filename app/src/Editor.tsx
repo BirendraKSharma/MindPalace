@@ -26,7 +26,7 @@ import { tags } from "@lezer/highlight";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { COMMAND_RE, aiState, evalExpr, formatResult } from "./commands";
+import { COMMAND_RE, aiState, blockAbove, evalExpr, formatResult } from "./commands";
 
 // Inline commands: Enter on a line ending in `--calc` or `--search` acts on
 // the line instead of inserting a newline (see commands.ts, SHORTCUTS.md).
@@ -76,14 +76,38 @@ function runInlineCommand(view: EditorView): boolean {
 
   // Any other --word is an AI skill from SKILLS.md — only while connected.
   // Disconnected, the line is plain text and Enter is untouched (privacy).
+  //   `text --skill`      → runs on that line only
+  //   `--skill` on its own → runs on everything above it, blank lines
+  //                          included, back to a `---` divider or the top
+  // Either way only that text is sent — never the rest of the palace.
   if (aiState.backend && aiState.skills.has(cmd)) {
-    const input = text.trim();
+    const ownLine = !text.trim();
+    let input = text.trim();
+    if (ownLine) {
+      const above: string[] = [];
+      for (let n = 1; n < line.number; n++) above.push(view.state.doc.line(n).text);
+      input = blockAbove(above);
+    }
     if (!input) return false;
     const marker = `⟳ ${cmd}…`;
-    view.dispatch({
-      changes: { from: line.from, to: line.to, insert: `${input}\n${marker}` },
-      selection: { anchor: line.from + input.length },
-    });
+    // A multi-line block gets a blank line before its result so the two
+    // don't run together (unless the user already left one).
+    const gap =
+      ownLine && input.includes("\n") && view.state.doc.line(line.number - 1).text.trim()
+        ? "\n"
+        : "";
+    view.dispatch(
+      ownLine
+        ? {
+            // the command line itself becomes the result
+            changes: { from: line.from, to: line.to, insert: gap + marker },
+            selection: { anchor: line.from + gap.length + marker.length },
+          }
+        : {
+            changes: { from: line.from, to: line.to, insert: `${input}\n${marker}` },
+            selection: { anchor: line.from + input.length },
+          },
+    );
     const finish = (replacement: string) => {
       try {
         const doc = view.state.doc.toString();
